@@ -31,7 +31,7 @@ function safeRelease(p){const full=path.resolve(p);if(full!==root&&!full.startsW
 async function update(){
  const repo=path.join(home,'repository');
  if(!fs.existsSync(path.join(repo,'.git')))await git('clone','--no-checkout','--origin','origin',cfg.repository,repo);
- const origin=await git('-C',repo,'remote','get-url','origin');if(origin!==cfg.repository)throw Error('Repository URL changed; manual review required');
+ const origin=await git('-C',repo,'config','--get','remote.origin.url');if(origin!==cfg.repository)throw Error('Repository URL changed; manual review required');
  await git('-C',repo,'fetch','origin',cfg.branch);
  const commit=await git('-C',repo,'rev-parse','FETCH_HEAD');if(!/^[a-f0-9]{40,64}$/.test(commit))throw Error('Invalid revision');if(commit===state.commit)return;
  if(state.commit)await git('-C',repo,'merge-base','--is-ancestor',state.commit,commit);
