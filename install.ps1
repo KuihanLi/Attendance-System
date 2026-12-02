@@ -69,6 +69,6 @@ try {
     exit 0
 } catch {
     Write-Host ('安装失败：' + $_.Exception.Message) -ForegroundColor Red
-    Write-Host '请保留 installation.log，并按“安装与迁移说明.md”中的手动流程处理。不要删除 data。'
+    Write-Host '请保留 installation.log，并按“README.md”中的手动流程处理。不要删除 data。'
     exit 1
 } finally { if ($transcript) { Stop-Transcript | Out-Null } }

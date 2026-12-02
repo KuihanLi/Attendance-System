@@ -18,7 +18,7 @@ if(fs.existsSync(pidPath)&&alive(read(pidPath).pid))throw Error('Updater already
 if(fs.existsSync(pidPath))fs.unlinkSync(pidPath);fs.writeFileSync(pidPath,JSON.stringify({pid:process.pid,started:Date.now()}),{flag:'wx'});if(fs.existsSync(stopPath))fs.unlinkSync(stopPath);
 function run(exe,args,cwd=root,timeout=300000){return new Promise((resolve,reject)=>{const p=spawn(exe,args,{cwd,windowsHide:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'Never'},stdio:['ignore','pipe','pipe']});let out='',err='';const timer=setTimeout(()=>{p.kill();reject(Error('Command timed out: '+path.basename(exe)));},timeout);p.stdout.on('data',b=>out+=b);p.stderr.on('data',b=>err+=b);p.on('error',e=>{clearTimeout(timer);reject(e);});p.on('exit',code=>{clearTimeout(timer);code===0?resolve(out.trim()):reject(Error(path.basename(exe)+' failed '+code+': '+err.slice(-2000)));});});}
 const git=(...a)=>run('git',a,root,120000);
-async function stop(child){if(!child||child.exitCode!==null)return;await new Promise(resolve=>{const timer=setTimeout(()=>child.kill(),30000);child.once('exit',()=>{clearTimeout(timer);resolve();});if(child.connected)child.send('stop');else child.kill();});}
+async function stop(child){if(!child||child.exitCode!==null||child.signalCode!==null)return;await new Promise(resolve=>{const timer=setTimeout(()=>child.kill(),30000);child.once('exit',()=>{clearTimeout(timer);resolve();});if(child.connected)child.send('stop');else child.kill();});}
 async function boot(release,dir,settings){
  const out=fs.openSync(path.join(home,'service.log'),'a');const child=fork(runner,[release,dir,JSON.stringify(settings)],{cwd:release,execPath:process.execPath,windowsHide:true,silent:true,stdio:['ignore',out,out,'ipc']});fs.closeSync(out);
  try{const info=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Service startup timeout')),30000);const finish=(err,value)=>{clearTimeout(timer);child.off('message',onmessage);err?reject(err):resolve(value);};const onmessage=m=>{if(m.type==='ready')finish(null,m);if(m.type==='error')finish(Error(m.error));};child.on('message',onmessage);child.once('error',e=>finish(e));child.once('exit',code=>finish(Error('Service exited '+code)));});
@@ -71,7 +71,7 @@ process.on('SIGINT',()=>stopping=true);process.on('SIGTERM',()=>stopping=true);
 try{
  current=await boot(safeRelease(state.active),data,host);await activate(current);log('Started; hourly update enabled');
  while(!stopping&&!fs.existsSync(stopPath)){
-  if(current?.exitCode!==null){log('Service exited; restarting current version');current=await boot(safeRelease(state.active),data,host);await activate(current);}
+  if(!current||current.exitCode!==null||current.signalCode!==null){log('Service exited; restarting current version');current=await boot(safeRelease(state.active),data,host);await activate(current);}
   if(Date.now()-lastCheck>=3600000){lastCheck=Date.now();try{await update();}catch(e){log('Update skipped: '+e.message);}}
   await new Promise(r=>setTimeout(r,1000));
  }
