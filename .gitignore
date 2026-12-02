@@ -1,0 +1,18 @@
+# Runtime and private local state
+/data/
+/node_modules/
+/backups/
+/test-results/
+/output/
+/tmp/
+/.runtime*/
+/.install-*/
+/.updates/
+/host.local.json
+/updater.local.json
+*.log
+*.sqlite*
+.env*
+/PHOTO_TASK.md
+/GUI_TASK.md
+/签到系统优化手册*.md

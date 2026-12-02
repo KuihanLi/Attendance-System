@@ -1,0 +1,25 @@
+import {regionOf,regionRows} from '../public/shared/regions.js';
+import {rawGridHTML} from '../public/admin/grid.js';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+test('实际后台导出逻辑：统计、差异、核查及原排版工作簿可重新读取',()=>{
+ const nodes=new Map();const node=s=>{if(!nodes.has(s))nodes.set(s,{value:s==='#view-week'?'2026-11-30':'',checked:true,onclick:null,append(){},after(){},classList:{toggle(){},add(){},remove(){}},innerHTML:'',textContent:''});return nodes.get(s);};
+ const context=vm.createContext({console,Date,Map,Set,JSON,String,Array,Object,Number,Math,Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,regionOf,regionRows,rawGridHTML,refreshImport:()=>{},document:{createElement:()=>node("created"),querySelector:node,querySelectorAll:()=>[],addEventListener:()=>{}},localStorage:{getItem:()=>null},$:node,esc:s=>String(s??''),notice:s=>{throw Error(s);},fmtTime:s=>s?new Date(s).toISOString():'—',api:()=>{throw Error('unexpected API');}});
+ vm.runInContext(readFileSync(new URL('../public/admin/vendor/xlsx.full.min.js',import.meta.url),'utf8'),context);
+ let exported;
+ context.XLSX.writeFile=(wb,name)=>{const bytes=context.XLSX.write(wb,{type:'array',bookType:'xlsx'});exported={wb:context.XLSX.read(bytes,{type:'array'}),name};};
+ const fixture={week:'2026-11-30',now:Date.parse('2026-12-01T14:00:00+08:00'),risks:[],records:[{slot:'s1',week:'2026-11-30',actor:'b',actorName:'乙',region:'综合楼',scheduled:'a',scheduledName:'甲',code:'CK-TEST',substitute:1,started:Date.parse('2026-12-01T12:00:00+08:00'),completed:Date.parse('2026-12-01T12:10:00+08:00')}],weeks:[{week:'2026-11-30',personnel:[{id:'a',name:'甲'},{id:'b',name:'乙'}],slots:[{id:'s1',date:'2026-12-01',start:'12:00',end:'13:00',kind:'noon',personId:'a',region:'综合楼',sources:['1,1']}],template:{preview:{rawGrid:[[{val:'综合楼排班'},{val:'人员'}],[{val:'午巡'},{val:'甲'}]],rawMerges:[],cellSlotMap:{'1,1':{weekday:1,personName:'甲',sectionLabel:'综合楼排班'}}}}}]};
+ context.fixture=fixture;
+ const source=readFileSync(new URL('../public/admin/admin.js',import.meta.url),'utf8').replace(/^import[^\n]*\n/gm,'').replace('init();','');
+ vm.runInContext(source+'\ndata=fixture;',context);
+ node('#export-excel').onclick();assert.equal(exported.name,'签到统计_综合楼_2026-11-30.xlsx');assert.deepEqual(Array.from(exported.wb.SheetNames),['人员统计','签到明细','排班差异','核查线索']);
+ const details=context.XLSX.utils.sheet_to_json(exported.wb.Sheets['签到明细']);assert.equal(details[0]['实际签到人'],'乙');assert.equal(details[0]['替班'],'是');
+ const sums=context.XLSX.utils.sheet_to_json(exported.wb.Sheets['人员统计']);assert.equal(sums[1]['实际完成含替班'],1);assert.equal(sums[0]['被替班完成'],1);
+ node('#export-grid').onclick();const cell=JSON.parse(exported.wb.Sheets['周修订签到视图'].B2.v);assert.equal(cell.baseValue,'甲');assert.equal(cell.name,'乙');assert.equal(cell.__wh_revision_cell__,1);assert.equal(cell.attendance.code,'CK-TEST');
+ const r=fixture.records[0];r.duty={finished:false,plannedEnd:fixture.now+3600000,checkin:r.started,checkout:null,late:true,early:false,missing:false,state:'已签到 · 待签退 · 迟到',lateMinutes:1,earlyMinutes:0,lateKnown:0};
+ node('#export-excel').onclick();let rows=context.XLSX.utils.sheet_to_json(exported.wb.Sheets['人员统计']);assert.equal(rows[1]['实际完成含替班'],0);assert.equal(rows[0]['过期未完成'],0);
+ let detail=context.XLSX.utils.sheet_to_json(exported.wb.Sheets['签到明细'])[0];assert.equal(detail['签到状态'],'已签到 · 待签退 · 迟到');assert.equal(detail['迟到老师知情（本人申报）'],'未知');
+ r.duty.finished=true;r.duty.checkout=fixture.now;r.duty.creditedMinutes=59;r.duty.state='已签退 · 迟到';node('#export-excel').onclick();rows=context.XLSX.utils.sheet_to_json(exported.wb.Sheets['人员统计']);assert.equal(rows[1]['实际完成含替班'],1);detail=context.XLSX.utils.sheet_to_json(exported.wb.Sheets['签到明细'])[0];assert.equal(detail['本班记录覆盖分钟（非核定工时）'],59);assert.equal(detail['完成时间'],new Date(fixture.now).toISOString());
+});

@@ -1,0 +1,16 @@
+react.production.min.js
+https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js
+
+react-dom.production.min.js
+https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js
+
+babel.min.js
+https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js
+
+xlsx.full.min.js
+https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js
+
+pinyin-pro.js
+https://cdn.jsdelivr.net/npm/pinyin-pro@3.24.2/dist/index.js
+
+React / ReactDOM: MIT; Babel: MIT; SheetJS: Apache-2.0; pinyin-pro: MIT. Upstream license notices retained in bundles.
