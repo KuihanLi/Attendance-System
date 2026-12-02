@@ -54,3 +54,5 @@ Windows + Node.js 24.14.0 或更高版本。工作人员端与管理后台分离
 本机开发测试：`npm test`。`test/real-inputs.test.mjs`等本地真实排班测试不发布到公开仓库。第三方前端组件及许可参见public下vendor说明。
 
 参考：[Git官方Windows安装](https://git-scm.com/install/win)、[npm安装说明](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm/)。
+
+更新器隔离验收（需Git和npm联网/缓存，随机端口、合成数据库）：`node test/updater-smoke.mjs`。覆盖成功切换、坏版本拦截、迁移失败回退和停止。缺Git自动安装分支尚未在无Git的新电脑实测。
