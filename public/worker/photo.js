@@ -2,6 +2,9 @@ import {$,esc,api} from './common.js';
 
 // Originals are read as-is. Thumbnails and EXIF extraction happen on the host.
 export async function submitWithPhoto(payload,token){
+  try{return await openPhotoSubmission(payload,token);}catch(e){e.beforeSubmission=true;throw e;}
+}
+async function openPhotoSubmission(payload,token){
   const context=await api('/api/evidence/context',payload,token),reportOnly=payload.action==='report';
   const dialog=$('#photo-dialog');let image='',evidenceId=null,busy=false,previewURL=null;
   dialog.innerHTML=`<div class="section-head"><div><div class="eyebrow">${reportOnly?'同岗情况':payload.action==='checkout'?'拍照签退':'照片佐证'}</div><h2>${reportOnly?'另一同学未到岗':esc(context.prompt.replace(/^请拍照\s*\/\s*上传一张图片：/, '图片示例：'))}</h2></div><button type="button" class="secondary" data-photo-close>返回</button></div>
@@ -9,6 +12,7 @@ export async function submitWithPhoto(payload,token){
   ${context.early||context.late?'<fieldset><legend>'+ (context.late?'老师是否已知此次迟到？':'老师是否已知此次提前离岗？')+'</legend><label class="check-label"><input type="radio" name="teacher-known" value="yes">已知</label><label class="check-label"><input type="radio" name="teacher-known" value="no">未知</label></fieldset>':''}
   ${context.peers.length?'<fieldset><legend>同岗情况（可选）</legend>'+context.peers.map(p=>`<label class="check-label"><input type="checkbox" name="absent-peer" value="${esc(p.id)}">${esc(p.name)} 未到岗</label>`).join('')+'</fieldset>':reportOnly?'<p>当前暂无同岗人员。</p>':''}
   <p id="photo-status" role="status"></p><div class="photo-actions"><button id="photo-submit">${reportOnly?'提交同岗情况':'提交'}</button><button type="button" class="secondary" data-photo-close>取消</button></div>`;
+  if(typeof dialog.showModal!=='function')throw Error('当前浏览器不支持照片窗口，请更新浏览器或使用新版 Chrome / Edge');
   dialog.showModal();
   const revoke=()=>{if(previewURL)URL.revokeObjectURL(previewURL);previewURL=null;};
   function showImage(base64,url){if(evidenceId)api('/api/evidence/cancel',{evidenceId},token).catch(()=>{});image=base64;evidenceId=null;delete $('#photo-submit').dataset.confirm;$('#photo-preview').src=url;$('#photo-preview').classList.remove('hidden');$('#photo-status').textContent='';$('#photo-submit').textContent='提交';}
