@@ -48,7 +48,7 @@ test('完整签到：发布、绑定、时间边界、替班、等待、持久�
     assert.equal((await request('/api/checkin',{slotId:next.id,action:'start',substitute:true,replacementId:'c',floor:'4'},b.token)).status,200);
     time+=600000;assert.equal((await request('/api/checkin',{slotId:next.id,action:'complete'},b.token)).status,200);
     await request('/api/admin/login',{password:'test-password-only'});
-    const overview=(await request('/api/admin/data')).data;assert.equal(overview.records.length,3);assert.ok(overview.risks.some(r=>r.level==='需核实'));assert.ok(overview.records.every(r=>!('device' in r)));assert.equal(overview.records.find(r=>r.slot===next.id).scheduledName,'丙');
+    const overview=(await request('/api/admin/data')).data;assert.equal(overview.records.length,3);assert.equal(overview.risks.length,0);assert.ok(overview.records.every(r=>!('device' in r)));assert.equal(overview.records.find(r=>r.slot===next.id).scheduledName,'丙');
     const lib={personnel,templateLibrary:[{id:'tpl',name:'原始模板',preview:{rawGrid:[[{val:'甲'}]],cellSlotMap:{}}}],types:[],scheduleRules:{}};
     assert.equal((await request('/api/admin/library',lib)).status,200);assert.deepEqual((await request('/api/admin/library')).data,lib);
     await new Promise(r=>app.adminServer.close(r));app.db.close();app=createApp({dataDir:folder,now:()=>time});await new Promise(r=>app.adminServer.listen(0,'127.0.0.1',r));base=`http://127.0.0.1:${app.adminServer.address().port}`;

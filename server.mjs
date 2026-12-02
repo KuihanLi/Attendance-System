@@ -1,3 +1,4 @@
+import {createRecordAdmin} from './record-admin.mjs';
 import {currentShifts} from './current-shifts.mjs';
 import {createDutyRounds,dutyTime} from './duty-rounds.mjs';
 import {initBackfill,withBackfills} from './admin-backfill.mjs';
@@ -63,8 +64,9 @@ export function createApp({dataDir=resolve(ROOT,'data'),now=()=>Date.now()}={}) 
   const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
   const send=(res,value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
   const admin=req=>{const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('admin_session='))?.slice(14);return token&&sessions.get(token)>now();};
-  const device=req=>db.prepare('SELECT * FROM devices WHERE token=?').get(String(req.headers['x-device-token']||''));
+  const device=req=>db.prepare('SELECT * FROM devices WHERE token=? AND token NOT IN (SELECT token FROM revoked_devices)').get(String(req.headers['x-device-token']||''));
   const evidence=createEvidence({db,now,getIntent:evidenceIntent});
+  const recordAdmin=createRecordAdmin(db,now);
   function rate(req,group,max) { const key=group+req.socket.remoteAddress;const t=now();let r=limits.get(key);if(!r||r.until<t){r={count:0,until:t+60000};limits.set(key,r);}if(++r.count>max) fail('请求过于频繁，请稍后再试',429);if(limits.size>10000)for(const [k,v] of limits)if(v.until<t)limits.delete(k); }
   const handler=async(req,res,adminSurface)=>{
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','SAMEORIGIN');
@@ -91,6 +93,7 @@ export function createApp({dataDir=resolve(ROOT,'data'),now=()=>Date.now()}={}) 
       }
       if(path.startsWith('/api/admin/')) {
         if(!admin(req))fail('请登录后台',401);
+        if(req.method==='POST'&&await recordAdmin.handle(path,body,value=>send(res,value)))return;
         if(await evidence.handle({path,req,res,body,isAdmin:true,send}))return;
         if(path==='/api/admin/logout'&&req.method==='POST'){res.setHeader('Set-Cookie','admin_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(res,{ok:true});}
         if(path==='/api/admin/library'&&req.method==='GET')return send(res,JSON.parse(getSetting('library')||'null'));
@@ -105,11 +108,10 @@ export function createApp({dataDir=resolve(ROOT,'data'),now=()=>Date.now()}={}) 
         }
         if(path==='/api/admin/data'&&req.method==='GET') {
           const weeks=db.prepare('SELECT week,body,published FROM weeks ORDER BY week DESC').all().map(r=>({...JSON.parse(r.body),publishedAt:r.published}));
-          const devices=db.prepare('SELECT code,person,created,ip,agent FROM devices ORDER BY created DESC').all();
-          const risks=[];const byPerson=Map.groupBy(devices,d=>d.person),byClient=Map.groupBy(devices,d=>d.ip+'|'+d.agent);
-          for(const [person,ds] of byPerson)if(ds.length>1)risks.push({level:'需核实',people:[person],codes:ds.map(d=>d.code),reason:'同一姓名绑定多个设备标识（也可能换机或清理了浏览器数据）'});
-          for(const ds of byClient.values())if(new Set(ds.map(d=>d.person)).size>1)risks.push({level:'弱线索',people:[...new Set(ds.map(d=>d.person))],codes:ds.map(d=>d.code),reason:'同一 IP 与浏览器特征登记了多个姓名；共享 Wi-Fi 和相同手机型号也会产生此现象'});
-          const evidenceSummary=evidence.summaries();return send(res,{week:monday(now()),now:now(),schedule:weekData(),weeks,records:withBackfills(db,weeks,db.prepare('SELECT a.*,d.code FROM attendance a JOIN devices d ON a.device=d.token ORDER BY started DESC').all().map(({device,...r})=>rounds.decorate({...r,activityWeek:monday(r.started),...(evidenceSummary.get(r.slot)||{photoCount:0,evidencePending:false,checkoutAt:null})}))),devices,risks});
+          const devices=db.prepare('SELECT d.code,d.person,d.created,d.ip,d.agent,c.client FROM devices d LEFT JOIN device_clients c ON c.token=d.token WHERE d.token NOT IN (SELECT token FROM revoked_devices) ORDER BY d.created DESC').all();
+          const risks=[];const byClient=Map.groupBy(devices.filter(d=>d.client),d=>d.client);
+          for(const ds of byClient.values())if(new Set(ds.map(d=>d.person)).size>1)risks.push({level:'需核实',people:[...new Set(ds.map(d=>d.person))],codes:ds.map(d=>d.code),reason:'同一浏览器标识绑定了不同人员；请人工核实'});
+          const evidenceSummary=evidence.summaries();return send(res,{week:monday(now()),now:now(),schedule:weekData(),weeks,records:withBackfills(db,weeks,db.prepare('SELECT a.*,d.code FROM attendance a JOIN devices d ON a.device=d.token ORDER BY started DESC').all().map(({device,...r})=>rounds.decorate({...r,activityWeek:monday(r.started),...(evidenceSummary.get(r.slot)||{photoCount:0,evidencePending:false,checkoutAt:null})}))),devices:devices.map(({client,...d})=>d),risks,deleted:recordAdmin.list()});
         }
         if(path==='/api/admin/publish'&&req.method==='POST') {
           const data=normalizePublish(body,now());const old=weekData();
@@ -126,18 +128,18 @@ export function createApp({dataDir=resolve(ROOT,'data'),now=()=>Date.now()}={}) 
         rate(req,'register',30);if(device(req))fail('该设备已绑定',409);
         const person=weekData()?.personnel.find(p=>p.id===body.personId);if(!person)fail('请从当周名单选择本人');
         const token=randomBytes(32).toString('hex'),code='CK-'+randomUUID().slice(0,8).toUpperCase();
-        db.prepare('INSERT INTO devices VALUES (?,?,?,?,?,?)').run(token,code,person.id,now(),req.socket.remoteAddress,String(req.headers['user-agent']||'').slice(0,500));return send(res,{token,code,name:person.name});
+        db.prepare('INSERT INTO devices VALUES (?,?,?,?,?,?)').run(token,code,person.id,now(),req.socket.remoteAddress,String(req.headers['user-agent']||'').slice(0,500));if(typeof body.clientId==='string'&&/^[a-f0-9-]{32,64}$/i.test(body.clientId))db.prepare('INSERT INTO device_clients VALUES (?,?)').run(token,body.clientId);return send(res,{token,code,name:person.name});
       }
       if(path==='/api/tasks'&&req.method==='GET') {
         const d=device(req);if(!d)fail('请先绑定本人姓名',401);const w=weekData();
         const region=new URL(req.url,'http://localhost').searchParams.get('region');if(region&&!['S1','综合楼','未分区'].includes(region))fail('未知区域');
-        const own=db.prepare('SELECT * FROM attendance WHERE device=? AND (date=? OR started>=?)').all(d.token,day(now()),Date.parse(day(now())+'T00:00:00+08:00'));
+        const own=db.prepare('SELECT * FROM attendance WHERE actor=? AND (date=? OR started>=?)').all(d.person,day(now()),Date.parse(day(now())+'T00:00:00+08:00'));
         const previous=priorWashes().filter(s=>(!region||s.region===region)&&!db.prepare('SELECT completed FROM attendance WHERE slot=?').get(s.id)?.completed&&!db.prepare('SELECT slot FROM admin_backfills WHERE slot=?').get(s.id));
         const reminders=previous.map(s=>({slotId:s.id,personId:s.personId,region:s.region,name:s.personName,date:s.date,canMakeup:!!w}));
         const tasks=[...(w?.slots||[]).filter(s=>(!region||s.region===region)&&available(s,now())),...(w?previous:[])].map(s=>{
           const r=db.prepare('SELECT * FROM attendance WHERE slot=?').get(s.id);const mine=r?.device===d.token;
           const makeup=s.date!==day(now()),midnight=Date.parse(addDay(day(now()),1)+'T00:00:00+08:00');return {...s,floorOptions:floorsFor(s),floorLimit:patrolCount(s),selectedFloors:mine&&r.floor?r.floor.split('、'):[],makeup,closesAt:makeup?midnight:Math.min(midnight,bounds(s)[1]+(['night','wash'].includes(s.kind)?0:1)),duty:mine?rounds.decorate(r).duty:null,roundPlan:s.kind==='duty'&&!r&&s.personId===d.person&&evidence.config().enabled?rounds.plan(w,s,d).map(x=>({id:x.id,start:x.start,end:x.end})):null,windowLabel:s.kind==='night'?'20:55 — 22:30':s.kind==='wash'?'全天签到':null,personName:s.personName||w.personnel.find(p=>p.id===s.personId)?.name||'',state:r?(r.completed?'completed':'waiting'):'ready',mine,canComplete:!!(mine&&!r.completed&&now()-r.started>=600000),readyAt:mine?r.started+600000:null,floor:mine?r.floor:null};
-        });return send(res,{now:now(),date:day(now()),week:monday(now()),published:!!w,code:d.code,personId:d.person,name:w?.personnel.find(p=>p.id===d.person)?.name||'名单外人员',evidence:evidence.config(),evidenceEvents:evidence.own(d),tasks,reminders,replacementPersonnel:previous.map(s=>({id:s.personId,name:s.personName})),own:own.map(({device,...r})=>rounds.decorate(r))});
+        });return send(res,{now:now(),date:day(now()),week:monday(now()),published:!!w,code:d.code,personId:d.person,name:w?.personnel.find(p=>p.id===d.person)?.name||'名单外人员',evidence:evidence.config(),evidenceEvents:evidence.own(d),tasks,reminders,replacementPersonnel:previous.map(s=>({id:s.personId,name:s.personName})),own:own.map(({device,...r})=>rounds.decorate({...r,canAct:device===d.token}))});
       }
       if(path==='/api/checkin'&&req.method==='POST') {
         rate(req,'checkin',60);const d=device(req);if(!d)fail('请先绑定设备',401);

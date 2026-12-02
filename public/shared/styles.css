@@ -16,3 +16,4 @@ header{display:flex;justify-content:space-between;align-items:center;gap:16px;pa
 
 
 
+#grid-scale{width:180px;vertical-align:middle}#grid-scale-value{min-width:50px;font-variant-numeric:tabular-nums}#import-flow>summary,#publish>summary{font-size:18px;font-weight:700;color:var(--ink);padding:12px 0}#import-flow[open]>.upload-zone{margin-top:16px}#publish{margin-top:20px}.danger-button{background:#a53c32}#delete-dialog{max-width:560px}#delete-summary{line-height:1.8}#delete-confirm{margin:20px 0}#raw-grid{max-height:72vh;overscroll-behavior:contain}

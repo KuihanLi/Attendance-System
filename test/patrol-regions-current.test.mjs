@@ -28,10 +28,10 @@ test('晚巡多楼层：本区域数量、分区校验、独立领取、持久�
   assert.equal(app.db.prepare('SELECT floor FROM attendance WHERE slot=?').get(g.id).floor,'S12、3');
  }finally{if(app.server.listening)await new Promise(r=>app.server.close(r));if(app.adminServer.listening)await new Promise(r=>app.adminServer.close(r));app.db.close();}
 });
-test('当前班次按排班半开区间，不含余量/洗板擦；替班、离岗、补录分别呈现',()=>{
+test('当前班次按排班半开区间，不含余量、默认含洗板擦；替班、离岗、补录分别呈现',()=>{
  const now=Date.parse('2026-12-02T13:00:00+08:00'),base={date:'2026-12-02',personId:'a',region:'S1',kind:'duty',start:'13:00',end:'14:00'};
  const w={personnel:[{id:'a',name:'甲'}],slots:[{...base,id:'old',start:'12:00',end:'13:00'},{...base,id:'next',start:'13:10'},{...base,id:'out'},{...base,id:'sub'},{...base,id:'mark'},{...base,id:'wash',kind:'wash',start:'00:00',end:'23:59'}]};
  const r=currentShifts(w,[{slot:'out',completed:now,checkoutAt:now,actorName:'甲'},{slot:'sub',completed:now,substitute:1,actorName:'乙'},{slot:'mark',completed:true,adminBackfill:true}],now);
- assert.deepEqual(r.tasks.map(x=>x.s.id),['out','sub','mark']);assert.deepEqual(r.tasks.map(x=>x.state),['已提交离岗','替班已签到','管理员补录（实到未记录）']);assert.equal(r.tasks[1].person,'甲');assert.equal(r.tasks[1].actor,'乙');
+ assert.deepEqual(r.tasks.map(x=>x.s.id),['out','sub','mark','wash']);assert.deepEqual(r.tasks.map(x=>x.state),['已提交离岗','替班已签到','管理员补录（实到未记录）','未签到']);assert.equal(r.tasks[1].person,'甲');assert.equal(r.tasks[1].actor,'乙');
  assert.equal(patrolCount({...base,kind:'night',sources:['x','x','y']}),2);assert.equal(patrolCount({...base,kind:'noon',sources:['x','y']}),1);
 });

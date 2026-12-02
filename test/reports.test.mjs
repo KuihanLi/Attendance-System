@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 test('实际后台导出逻辑：统计、差异、核查及原排版工作簿可重新读取',()=>{
- const nodes=new Map();const node=s=>{if(!nodes.has(s))nodes.set(s,{value:s==='#view-week'?'2026-11-30':'',checked:true,onclick:null,append(){},after(){},classList:{toggle(){},add(){},remove(){}},innerHTML:'',textContent:''});return nodes.get(s);};
+ const nodes=new Map();const node=s=>{if(!nodes.has(s))nodes.set(s,{value:s==='#view-week'?'2026-11-30':'',checked:true,onclick:null,append(){},after(){},addEventListener(){},classList:{toggle(){},add(){},remove(){}},innerHTML:'',textContent:''});return nodes.get(s);};
  const context=vm.createContext({console,Date,Map,Set,JSON,String,Array,Object,Number,Math,Uint8Array,ArrayBuffer,TextEncoder,TextDecoder,regionOf,regionRows,rawGridHTML,refreshImport:()=>{},document:{createElement:()=>node("created"),querySelector:node,querySelectorAll:()=>[],addEventListener:()=>{}},localStorage:{getItem:()=>null},$:node,esc:s=>String(s??''),notice:s=>{throw Error(s);},fmtTime:s=>s?new Date(s).toISOString():'—',api:()=>{throw Error('unexpected API');}});
  vm.runInContext(readFileSync(new URL('../public/admin/vendor/xlsx.full.min.js',import.meta.url),'utf8'),context);
  let exported;

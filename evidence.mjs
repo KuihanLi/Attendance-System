@@ -87,7 +87,7 @@ export function createEvidence({db,now,getIntent}){
     db.prepare('INSERT INTO evidence_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),slot.id,action,p.id,d.person,d.token,now(),known===null?null:known?1:0);
   }
   function report(body,d,intent){for(const target of new Set(body.absentPeerIds||[]))db.prepare('INSERT OR IGNORE INTO peer_reports VALUES (?,?,?,?,?)').run(randomUUID(),intent.s.id,target,d.person,now());}
-  function own(d){return db.prepare('SELECT e.id,e.slot,e.action,e.photo,e.created,e.teacherKnown FROM evidence_events e WHERE e.device=? ORDER BY e.created DESC').all(d.token);}
+  function own(d){return db.prepare('SELECT e.id,e.slot,e.action,e.photo,e.created,e.teacherKnown FROM evidence_events e WHERE e.actor=? ORDER BY e.created DESC').all(d.person);}
   function adminData(){return {config:config(),events:db.prepare(`SELECT e.id,e.slot,e.actor,e.action,e.photo,e.created,e.teacherKnown,p.prompt,p.source,p.metadata,p.analysis,p.flagged,p.deleted FROM evidence_events e JOIN evidence_photos p ON p.id=e.photo ORDER BY e.created DESC`).all().map(r=>({...r,metadata:JSON.parse(r.metadata),analysis:JSON.parse(r.analysis),reviews:db.prepare('SELECT * FROM evidence_reviews WHERE event=? ORDER BY created DESC,rowid DESC').all(r.id)})),reports:db.prepare('SELECT * FROM peer_reports ORDER BY created DESC').all().map(r=>({...r,reviews:db.prepare('SELECT * FROM peer_report_reviews WHERE report=? ORDER BY created DESC,rowid DESC').all(r.id)}))};}
   function summaries(){
     const map=new Map(),get=id=>{if(!map.has(id))map.set(id,{photoCount:0,evidencePending:false,checkoutAt:null});return map.get(id);};
@@ -116,7 +116,7 @@ export function createEvidence({db,now,getIntent}){
     }
     if(['/api/evidence/image','/api/admin/evidence/image'].includes(path)&&req.method==='GET'){
       const query=new URL(req.url,'http://localhost').searchParams,p=db.prepare('SELECT * FROM evidence_photos WHERE id=?').get(query.get('id')||'');
-      if(!p||(!isAdmin&&(!d||p.device!==d.token||p.status!=='committed')))error('照片不存在或无权访问',404);
+      if(!p||(!isAdmin&&(!d||p.actor!==d.person||p.status!=='committed')))error('照片不存在或无权访问',404);
       if(p.deleted||p.created<now()-45*DAY||!p.original)error('照片已到期清理',410);
       const original=isAdmin&&query.get('variant')==='original';res.writeHead(200,{'Content-Type':original?p.mime:'image/jpeg','Cache-Control':'no-store','Content-Disposition':'inline'});res.end(original?p.original:p.thumb);return true;
     }
